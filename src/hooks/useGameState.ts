@@ -198,6 +198,7 @@ export const useGameState = () => {
       ...prev,
       bossDefeated: true,
       isBossActive: false,
+      bossSpawned: false,
       currentWave: prev.currentWave + 1,
       enemiesDefeated: 0,
       enemiesInWave: 0

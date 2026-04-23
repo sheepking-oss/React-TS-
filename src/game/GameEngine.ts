@@ -21,7 +21,6 @@ import {
   BOSS_TYPE,
   BOSS_ATTACK_PATTERNS,
   LEVEL_CONFIG,
-  WAVE_CONFIG,
   HIT_FLASH_DURATION
 } from '../constants'
 import {
@@ -59,61 +58,25 @@ export const useGameEngine = (
   const lastBossShootTimeRef = useRef(0)
   const bossPatternRef = useRef(0)
   const bossPatternStartTimeRef = useRef(0)
+  const bossDefeatedCountRef = useRef(0)
 
-  const getWaveEnemyCount = useCallback((wave: number): number => {
-    const count = WAVE_CONFIG.baseEnemiesPerWave + (wave - 1) * WAVE_CONFIG.enemyIncreasePerWave
-    return Math.min(count, WAVE_CONFIG.maxEnemiesPerWave)
-  }, [])
+  const getLevelConfig = useCallback(() => {
+    return LEVEL_CONFIG[Math.min(gameState.level, 6) as keyof typeof LEVEL_CONFIG]
+  }, [gameState.level])
 
-  const spawnEnemy = useCallback((currentTime: number) => {
-    const { level, currentWave, enemiesInWave, isBossActive } = gameState
-    const levelConfig = LEVEL_CONFIG[Math.min(level, 6) as keyof typeof LEVEL_CONFIG]
-    
+  const spawnNormalEnemy = useCallback((currentTime: number) => {
+    const levelConfig = getLevelConfig()
     if (!levelConfig) return
 
-    const waveEnemyCount = getWaveEnemyCount(currentWave)
-    
     const hasBoss = gameState.enemies.some((e: Enemy) => e.isBoss)
-    
-    if (enemiesInWave >= waveEnemyCount && !isBossActive && !hasBoss) {
-      const shouldSpawnBoss = currentWave >= levelConfig.wavesBeforeBoss
-      
-      if (shouldSpawnBoss && !gameState.bossSpawned) {
-        const bossHp = BOSS_TYPE.hp * levelConfig.hpMultiplier
-        const boss: Enemy = {
-          id: generateId(),
-          x: GAME_WIDTH / 2 - BOSS_TYPE.width / 2,
-          y: -BOSS_TYPE.height,
-          width: BOSS_TYPE.width,
-          height: BOSS_TYPE.height,
-          type: BOSS_TYPE,
-          hp: Math.floor(bossHp),
-          maxHp: Math.floor(bossHp),
-          speed: BOSS_TYPE.speed,
-          direction: 1,
-          isBoss: true,
-          isMovingRight: true,
-          lastShootTime: 0,
-          bossPatternIndex: 0,
-          bossPatternStartTime: currentTime,
-          hitFlashTime: 0
-        }
-        addEnemy(boss)
-        setBossActive(true)
-        bossPatternRef.current = 0
-        bossPatternStartTimeRef.current = currentTime
-      }
-      return
-    }
+    if (hasBoss) return
 
     if (currentTime - lastEnemySpawnTimeRef.current >= levelConfig.enemySpawnInterval) {
-      if (enemiesInWave >= waveEnemyCount) return
-      
       lastEnemySpawnTimeRef.current = currentTime
 
       const isElite = Math.random() < levelConfig.eliteChance
       const enemyTypes = isElite ? ELITE_ENEMY_TYPES : NORMAL_ENEMY_TYPES
-      const availableTypes = enemyTypes.slice(0, Math.min(enemyTypes.length, level))
+      const availableTypes = enemyTypes.slice(0, Math.min(enemyTypes.length, Math.max(1, gameState.level)))
       
       if (availableTypes.length === 0) return
       
@@ -142,7 +105,39 @@ export const useGameEngine = (
 
       addEnemy(enemy)
     }
-  }, [gameState, getWaveEnemyCount, addEnemy, setBossActive])
+  }, [gameState, getLevelConfig, addEnemy])
+
+  const spawnBoss = useCallback((currentTime: number) => {
+    const levelConfig = getLevelConfig()
+    if (!levelConfig) return
+
+    const hasBoss = gameState.enemies.some((e: Enemy) => e.isBoss)
+    if (hasBoss) return
+
+    const bossHp = Math.floor(BOSS_TYPE.hp * levelConfig.hpMultiplier + bossDefeatedCountRef.current * 20)
+    const boss: Enemy = {
+      id: generateId(),
+      x: GAME_WIDTH / 2 - BOSS_TYPE.width / 2,
+      y: -BOSS_TYPE.height,
+      width: BOSS_TYPE.width,
+      height: BOSS_TYPE.height,
+      type: BOSS_TYPE,
+      hp: bossHp,
+      maxHp: bossHp,
+      speed: BOSS_TYPE.speed,
+      direction: 1,
+      isBoss: true,
+      isMovingRight: true,
+      lastShootTime: 0,
+      bossPatternIndex: 0,
+      bossPatternStartTime: currentTime,
+      hitFlashTime: 0
+    }
+    addEnemy(boss)
+    setBossActive(true)
+    bossPatternRef.current = 0
+    bossPatternStartTimeRef.current = currentTime
+  }, [gameState, getLevelConfig, addEnemy, setBossActive])
 
   const spawnPowerUp = useCallback((currentTime: number) => {
     if (currentTime - lastPowerUpSpawnTimeRef.current >= 12000) {
@@ -225,15 +220,12 @@ export const useGameEngine = (
         break
 
       case 'circle':
-        const centerX = boss.x + boss.width / 2
-        const centerY = boss.y + boss.height
         const bulletCount = 12
         for (let i = 0; i < bulletCount; i++) {
-          const angle = (Math.PI * 2 / bulletCount) * i
           bullets.push({
             id: generateId(),
-            x: centerX - 4,
-            y: centerY,
+            x: boss.x + boss.width / 2 - 4,
+            y: boss.y + boss.height,
             width: 8,
             height: 14,
             speed: ENEMY_BULLET_SPEED * 0.8,
@@ -244,13 +236,9 @@ export const useGameEngine = (
         break
 
       case 'aimed':
-        const playerCenterX = player.x + player.width / 2
-        const bossCenterX = boss.x + boss.width / 2
-        const dx = playerCenterX - bossCenterX
-        
         bullets.push({
           id: generateId(),
-          x: bossCenterX - 5,
+          x: boss.x + boss.width / 2 - 5,
           y: boss.y + boss.height,
           width: 10,
           height: 18,
@@ -268,9 +256,6 @@ export const useGameEngine = (
   }, [gameState, addBullet])
 
   const updateEnemiesPosition = useCallback((currentTime: number) => {
-    const { level } = gameState
-    const levelConfig = LEVEL_CONFIG[Math.min(level, 6) as keyof typeof LEVEL_CONFIG]
-
     updateEnemies(enemies => {
       const updatedEnemies = enemies.map(enemy => {
         let newX = enemy.x
@@ -470,7 +455,7 @@ export const useGameEngine = (
 
   const checkCollisions = useCallback(() => {
     const { player, bullets, enemies, powerUps } = gameState
-    const levelConfig = LEVEL_CONFIG[Math.min(gameState.level, 6) as keyof typeof LEVEL_CONFIG]
+    const levelConfig = getLevelConfig()
 
     const bulletsToRemove = new Set<string>()
     const enemiesToRemove = new Set<string>()
@@ -510,7 +495,9 @@ export const useGameEngine = (
 
             if (enemy.isBoss) {
               setBossDefeated()
+              setBossActive(false)
               setScreenShake(25)
+              bossDefeatedCountRef.current += 1
             }
           } else {
             updateEnemies(e => e.map(en => 
@@ -613,7 +600,7 @@ export const useGameEngine = (
     if (powerUpsToRemove.size > 0) {
       updatePowerUps(p => p.filter(pp => !powerUpsToRemove.has(pp.id)))
     }
-  }, [gameState, updateBullets, updateEnemies, updatePowerUps, updateScore, updateLives, updatePlayer, addExplosion, setBossDefeated, setScreenShake, endGame])
+  }, [gameState, getLevelConfig, updateBullets, updateEnemies, updatePowerUps, updateScore, updateLives, updatePlayer, addExplosion, setBossDefeated, setBossActive, setScreenShake, endGame])
 
   const updatePowerUpTimers = useCallback(() => {
     const { player } = gameState
@@ -657,6 +644,8 @@ export const useGameEngine = (
             updateEnemies(e => e.filter(en => en.id !== enemy.id))
             updateScore(enemy.type.score)
             setBossDefeated()
+            setBossActive(false)
+            bossDefeatedCountRef.current += 1
             
             const explosion: Explosion = {
               id: generateId(),
@@ -679,11 +668,32 @@ export const useGameEngine = (
 
       updateBullets(b => b.filter(bb => !bb.isEnemy))
     }
-  }, [gameState, updatePlayer, updateEnemies, updateBullets, updateScore, addExplosion, setBossDefeated, setScreenShake])
+  }, [gameState, updatePlayer, updateEnemies, updateBullets, updateScore, addExplosion, setBossDefeated, setBossActive, setScreenShake])
 
   const updateScreenShake = useCallback(() => {
     setScreenShake(Math.max(0, gameState.screenShake - 1))
   }, [gameState.screenShake, setScreenShake])
+
+  const spawnEnemy = useCallback((currentTime: number) => {
+    const levelConfig = getLevelConfig()
+    if (!levelConfig) return
+
+    const hasBoss = gameState.enemies.some((e: Enemy) => e.isBoss)
+    const enemiesDefeated = gameState.enemiesDefeated || 0
+    
+    const bossThreshold = 15 + bossDefeatedCountRef.current * 10
+
+    if (hasBoss) {
+      return
+    }
+
+    if (enemiesDefeated >= bossThreshold) {
+      spawnBoss(currentTime)
+      return
+    }
+
+    spawnNormalEnemy(currentTime)
+  }, [gameState, getLevelConfig, spawnBoss, spawnNormalEnemy])
 
   const gameLoop = useCallback((deltaTime: number, keys: any) => {
     const currentTime = Date.now()
