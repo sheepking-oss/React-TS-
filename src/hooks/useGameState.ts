@@ -1,13 +1,12 @@
-import { useState, useCallback, useEffect } from 'react'
-import { GameState, Player, EnemyType } from '../types'
+import { useState, useCallback } from 'react'
+import { GameState, Player } from '../types'
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
   PLAYER_WIDTH,
   PLAYER_HEIGHT,
-  BOSS_TYPE,
-  STORAGE_KEY_HIGH_SCORE,
-  BOSS_SPAWN_SCORE
+  LEVEL_CONFIG,
+  LEVEL_UP_DISPLAY_DURATION
 } from '../constants'
 import { getHighScore, setHighScore } from '../utils'
 
@@ -42,7 +41,13 @@ const createInitialState = (): GameState => ({
   highScore: getHighScore(),
   bossSpawned: false,
   bossDefeated: false,
-  screenShake: 0
+  screenShake: 0,
+  currentWave: 1,
+  enemiesDefeated: 0,
+  enemiesInWave: 0,
+  isBossActive: false,
+  showLevelUp: false,
+  levelUpTime: 0
 })
 
 export const useGameState = () => {
@@ -84,21 +89,25 @@ export const useGameState = () => {
     setGameState(prev => {
       const newScore = prev.score + points
       let newLevel = prev.level
-      
-      const levelThresholds = [2000, 5000, 10000, 20000, 50000]
-      for (let i = 0; i < levelThresholds.length; i++) {
-        if (newScore >= levelThresholds[i]) {
-          newLevel = i + 2
-        }
+      let showLevelUp = prev.showLevelUp
+      let levelUpTime = prev.levelUpTime
+
+      const currentLevelConfig = LEVEL_CONFIG[prev.level]
+      if (currentLevelConfig && newScore >= currentLevelConfig.scoreToNext && prev.level < 6) {
+        newLevel = prev.level + 1
+        showLevelUp = true
+        levelUpTime = Date.now()
       }
 
-      const shouldSpawnBoss = !prev.bossSpawned && newScore >= BOSS_SPAWN_SCORE
+      const newEnemiesDefeated = prev.enemiesDefeated + 1
 
       return {
         ...prev,
         score: newScore,
-        level: Math.min(newLevel, 6),
-        bossSpawned: shouldSpawnBoss || prev.bossSpawned
+        level: newLevel,
+        enemiesDefeated: newEnemiesDefeated,
+        showLevelUp,
+        levelUpTime
       }
     })
   }, [])
@@ -137,7 +146,8 @@ export const useGameState = () => {
   const addEnemy = useCallback((enemy: any) => {
     setGameState(prev => ({
       ...prev,
-      enemies: [...prev.enemies, enemy]
+      enemies: [...prev.enemies, enemy],
+      enemiesInWave: enemy.isBoss ? prev.enemiesInWave : prev.enemiesInWave + 1
     }))
   }, [])
 
@@ -186,7 +196,19 @@ export const useGameState = () => {
   const setBossDefeated = useCallback(() => {
     setGameState(prev => ({
       ...prev,
-      bossDefeated: true
+      bossDefeated: true,
+      isBossActive: false,
+      bossSpawned: false,
+      currentWave: prev.currentWave + 1,
+      enemiesDefeated: 0,
+      enemiesInWave: 0
+    }))
+  }, [])
+
+  const setBossActive = useCallback((active: boolean) => {
+    setGameState(prev => ({
+      ...prev,
+      isBossActive: active
     }))
   }, [])
 
@@ -194,6 +216,27 @@ export const useGameState = () => {
     setGameState(prev => ({
       ...prev,
       screenShake: intensity
+    }))
+  }, [])
+
+  const updateLevelUpDisplay = useCallback(() => {
+    setGameState(prev => {
+      if (prev.showLevelUp && Date.now() - prev.levelUpTime > LEVEL_UP_DISPLAY_DURATION) {
+        return {
+          ...prev,
+          showLevelUp: false
+        }
+      }
+      return prev
+    })
+  }, [])
+
+  const advanceWave = useCallback(() => {
+    setGameState(prev => ({
+      ...prev,
+      currentWave: prev.currentWave + 1,
+      enemiesDefeated: 0,
+      enemiesInWave: 0
     }))
   }, [])
 
@@ -216,6 +259,9 @@ export const useGameState = () => {
     updatePowerUps,
     updateExplosions,
     setBossDefeated,
-    setScreenShake
+    setBossActive,
+    setScreenShake,
+    updateLevelUpDisplay,
+    advanceWave
   }
 }

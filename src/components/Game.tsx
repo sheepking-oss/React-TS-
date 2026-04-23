@@ -33,7 +33,10 @@ const Game: React.FC = () => {
     updatePowerUps,
     updateExplosions,
     setBossDefeated,
-    setScreenShake
+    setBossActive,
+    setScreenShake,
+    updateLevelUpDisplay,
+    advanceWave
   } = useGameState()
 
   const { keys, consumeKeyPress } = useKeyboard()
@@ -53,8 +56,11 @@ const Game: React.FC = () => {
     updateScore,
     updateLives,
     setBossDefeated,
+    setBossActive,
     setScreenShake,
-    endGame
+    endGame,
+    updateLevelUpDisplay,
+    advanceWave
   )
 
   const wrappedGameLoop = useCallback((deltaTime: number) => {
