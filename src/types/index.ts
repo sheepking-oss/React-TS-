@@ -29,8 +29,12 @@ export interface Bullet extends GameObject {
   isEnemy: boolean
 }
 
+export type EnemyTier = 'normal' | 'elite' | 'boss'
+export type BossAttackPattern = 'triple' | 'spread' | 'circle' | 'aimed' | 'pause'
+
 export interface EnemyType {
   name: string
+  tier: EnemyTier
   width: number
   height: number
   speed: number
@@ -38,6 +42,8 @@ export interface EnemyType {
   maxHp: number
   score: number
   color: string
+  canShoot?: boolean
+  shootInterval?: number
 }
 
 export interface Enemy extends GameObject {
@@ -48,6 +54,10 @@ export interface Enemy extends GameObject {
   direction: number
   isBoss: boolean
   isMovingRight: boolean
+  lastShootTime?: number
+  bossPatternIndex?: number
+  bossPatternStartTime?: number
+  hitFlashTime?: number
 }
 
 export interface PowerUpType {
@@ -68,6 +78,14 @@ export interface Explosion extends GameObject {
   scale: number
 }
 
+export interface WaveConfig {
+  waveNumber: number
+  enemyCount: number
+  eliteChance: number
+  spawnInterval: number
+  hasBoss: boolean
+}
+
 export interface GameState {
   isPlaying: boolean
   isPaused: boolean
@@ -84,6 +102,12 @@ export interface GameState {
   bossSpawned: boolean
   bossDefeated: boolean
   screenShake: number
+  currentWave: number
+  enemiesDefeated: number
+  enemiesInWave: number
+  isBossActive: boolean
+  showLevelUp: boolean
+  levelUpTime: number
 }
 
 export interface KeyState {
